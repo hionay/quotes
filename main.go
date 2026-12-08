@@ -27,9 +27,9 @@ func main() {
 func run(ctx context.Context) error {
 	cfg := config.NewConfig()
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
-	dbPool, err := cmdutil.NewMySQLPool(ctx, cfg)
+	dbPool, err := cmdutil.NewSQLitePool(ctx, cfg.DBPath())
 	if err != nil {
-		return fmt.Errorf("cmdutil.NewMySQLPool(): %w", err)
+		return fmt.Errorf("cmdutil.NewSQLitePool(): %w", err)
 	}
 
 	a := api.NewAPI(cfg, logger, dbPool)

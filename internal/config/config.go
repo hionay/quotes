@@ -8,16 +8,13 @@ import (
 )
 
 const (
-	envMySQLDSN       = "MYSQL_DSN"
-	envServerPort     = "SERVER_PORT"
-	envDBMaxOpenConns = "DB_MAX_OPEN_CONNS"
-	envDBMaxIdleConns = "DB_MAX_IDLE_CONNS"
+	envDBPath     = "DB_PATH"
+	envServerPort = "SERVER_PORT"
 )
 
 const (
-	defaultServerPort     = 8080
-	defaultMySQLPort      = 3306
-	defaultDBMaxOpenConns = 3
+	defaultDBPath     = "quotes.db"
+	defaultServerPort = 8080
 )
 
 type Config struct {
@@ -29,35 +26,23 @@ func NewConfig() *Config {
 	return &Config{opts: opts}
 }
 
-func (c *Config) MySQLDSN() string {
-	return c.opts.MySQLDSN
+func (c *Config) DBPath() string {
+	return c.opts.DBPath
 }
 
 func (c *Config) ServerPort() int {
 	return c.opts.ServerPort
 }
 
-func (c *Config) DBMaxOpenConns() int {
-	return c.opts.DBMaxOpenConns
-}
-
-func (c *Config) DBMaxIdleConns() int {
-	return c.opts.DBMaxIdleConns
-}
-
 type Options struct {
-	MySQLDSN       string
-	ServerPort     int
-	DBMaxOpenConns int
-	DBMaxIdleConns int
+	DBPath     string
+	ServerPort int
 }
 
 func ReadOptionsFromEnv() Options {
 	return Options{
-		MySQLDSN:       getEnvString(envMySQLDSN, ""),
-		ServerPort:     getEnvInt(envServerPort, defaultServerPort),
-		DBMaxOpenConns: getEnvInt(envDBMaxOpenConns, defaultDBMaxOpenConns),
-		DBMaxIdleConns: getEnvInt(envDBMaxIdleConns, defaultDBMaxOpenConns),
+		DBPath:     getEnvString(envDBPath, defaultDBPath),
+		ServerPort: getEnvInt(envServerPort, defaultServerPort),
 	}
 }
 
