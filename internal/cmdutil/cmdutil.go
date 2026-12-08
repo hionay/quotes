@@ -26,5 +26,11 @@ func NewSQLitePool(ctx context.Context, path string) (*sql.DB, error) {
 		db.Close()
 		return nil, fmt.Errorf("create schema (%q): %w", path, err)
 	}
+	// Write probe: on an existing file the schema is a no-op, so check here that
+	// the file and its directory (for the journal) are writable, not on the first vote.
+	if _, err := db.ExecContext(ctx, "PRAGMA user_version = 0"); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("write probe (%q): %w", path, err)
+	}
 	return db, nil
 }

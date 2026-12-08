@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -31,6 +32,9 @@ func main() {
 	}
 }
 
+// errExists is the one failure where -out must not be removed: it isn't ours.
+var errExists = errors.New("refusing to overwrite")
+
 type totals struct{ count, likes, votes int64 }
 
 func readTotals(ctx context.Context, db *sql.DB) (totals, error) {
@@ -39,10 +43,17 @@ func readTotals(ctx context.Context, db *sql.DB) (totals, error) {
 	return t, err
 }
 
-func run(ctx context.Context, dsn, out string) error {
+func run(ctx context.Context, dsn, out string) (err error) {
 	if _, err := os.Stat(out); err == nil {
-		return fmt.Errorf("refusing to overwrite %s", out)
+		return fmt.Errorf("%w %s", errExists, out)
 	}
+	// A failed run must not leave a half-written or mismatched database behind.
+	defer func() {
+		if err != nil {
+			os.Remove(out)
+			os.Remove(out + "-journal")
+		}
+	}()
 
 	// No parseTime: dates arrive as raw strings, including 0000-00-00 00:00:00.
 	src, err := sql.Open("mysql", dsn)

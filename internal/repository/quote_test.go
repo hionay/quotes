@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -180,6 +181,22 @@ func TestReopenKeepsData(t *testing.T) {
 	r, _ = newDB(t, path)
 	if _, err := r.GetByID(context.Background(), 1); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestNewSQLitePoolReadOnlyDir(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "q.db")
+	_, db := newDB(t, path)
+	db.Close()
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o755) })
+	db, err := cmdutil.NewSQLitePool(context.Background(), path)
+	if err == nil {
+		db.Close()
+		t.Fatal("want error for existing db in read-only dir")
 	}
 }
 
