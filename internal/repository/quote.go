@@ -8,6 +8,17 @@ import (
 	"github.com/hionay/quotes/internal/domain"
 )
 
+const Schema = `
+CREATE TABLE IF NOT EXISTS quotes (
+    id      INTEGER PRIMARY KEY,
+    quote   TEXT    NOT NULL,
+    comment TEXT    NOT NULL,
+    date    TEXT    NOT NULL DEFAULT '0000-00-00 00:00:00',
+    ip      TEXT    NOT NULL DEFAULT '',
+    likes   INTEGER NOT NULL DEFAULT 0,
+    votes   INTEGER NOT NULL DEFAULT 0
+)`
+
 const (
 	quoteFields = "id, quote, comment, date, ip, likes, votes"
 	baseSelect  = "SELECT " + quoteFields + " FROM quotes"
@@ -28,7 +39,7 @@ func (qr *QuoteRepository) Create(ctx context.Context, q *domain.Quote) error {
     `
 	if _, err := qr.db.ExecContext(ctx,
 		insertQuery,
-		q.Quote, q.Comment, q.Date, q.IP,
+		q.Quote, q.Comment, q.Date.UTC().Format(dateLayout), q.IP,
 	); err != nil {
 		return fmt.Errorf("insert quote: %w", err)
 	}
@@ -52,7 +63,7 @@ func (qr *QuoteRepository) GetTop(ctx context.Context, page, limit int) ([]*doma
 }
 
 func (qr *QuoteRepository) GetRandom(ctx context.Context) (*domain.Quote, error) {
-	query := baseSelect + " ORDER BY RAND() LIMIT 1"
+	query := baseSelect + " ORDER BY RANDOM() LIMIT 1"
 	row := qr.db.QueryRowContext(ctx, query)
 	return scanQuote(row)
 }
@@ -118,6 +129,6 @@ func scanQuote(s scanner) (*domain.Quote, error) {
 		}
 		return nil, fmt.Errorf("scan quote: %w", err)
 	}
-	q.Date = parseMySQLDate(rawDate)
+	q.Date = parseDate(rawDate)
 	return &q, nil
 }

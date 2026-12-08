@@ -4,35 +4,27 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"time"
 
-	_ "github.com/go-sql-driver/mysql"
+	_ "modernc.org/sqlite"
 
-	"github.com/hionay/quotes/internal/config"
+	"github.com/hionay/quotes/internal/repository"
 )
 
-func NewMySQLPool(ctx context.Context, cfg *config.Config) (*sql.DB, error) {
-	maxConns := cfg.DBMaxOpenConns()
-	if maxConns <= 0 {
-		maxConns = 1
-	}
-	idleConns := cfg.DBMaxIdleConns()
-	if idleConns <= 0 {
-		idleConns = 1
-	}
-
-	db, err := sql.Open("mysql", cfg.MySQLDSN())
+func NewSQLitePool(ctx context.Context, path string) (*sql.DB, error) {
+	db, err := sql.Open("sqlite", path)
 	if err != nil {
-		return nil, fmt.Errorf("sql.Open(%q): %w", cfg.MySQLDSN(), err)
+		return nil, fmt.Errorf("sql.Open(%q): %w", path, err)
 	}
-
-	db.SetMaxOpenConns(maxConns)
-	db.SetMaxIdleConns(idleConns)
-	db.SetConnMaxLifetime(1 * time.Hour)
-	db.SetConnMaxIdleTime(30 * time.Second)
+	// One connection serializes writes, so SQLite never returns SQLITE_BUSY.
+	db.SetMaxOpenConns(1)
 
 	if err := db.PingContext(ctx); err != nil {
-		return nil, fmt.Errorf("db.PingContext(): %w", err)
+		db.Close()
+		return nil, fmt.Errorf("db.PingContext(%q): %w", path, err)
+	}
+	if _, err := db.ExecContext(ctx, repository.Schema); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("create schema (%q): %w", path, err)
 	}
 	return db, nil
 }
