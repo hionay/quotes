@@ -31,7 +31,7 @@ Update configuration (port, DB connection) in `.env` (`.env.example` is provided
    cp .env.example .env
    ```
 
-   > Note: The database should be created and seeded with the `quotes.sql` file.
+   > Note: Quotes are stored in a SQLite file at `DB_PATH` (default `quotes.db`), created on first start.
 
 Run the server:
 
@@ -46,3 +46,5 @@ Visit `http://localhost:8080` in your browser.
 ```shell
 docker compose up --build
 ```
+
+Data lives in the `quotes-data` volume. For a bind mount, the host directory must be writable by the container user.
