@@ -16,8 +16,8 @@ import (
 )
 
 type mockRepo struct {
-	GetLatestFunc    func(ctx context.Context, page, limit int) ([]*domain.Quote, error)
-	GetTopFunc       func(ctx context.Context, page, limit int) ([]*domain.Quote, error)
+	GetLatestFunc    func(ctx context.Context, offset, limit int) ([]*domain.Quote, error)
+	GetTopFunc       func(ctx context.Context, offset, limit int) ([]*domain.Quote, error)
 	GetRandomFunc    func(ctx context.Context) (*domain.Quote, error)
 	CreateFunc       func(ctx context.Context, q *domain.Quote) error
 	LikeQuoteFunc    func(ctx context.Context, id int) error
@@ -25,11 +25,11 @@ type mockRepo struct {
 	GetByIDFunc      func(ctx context.Context, id int) (*domain.Quote, error)
 }
 
-func (m *mockRepo) GetLatest(ctx context.Context, page, limit int) ([]*domain.Quote, error) {
-	return m.GetLatestFunc(ctx, page, limit)
+func (m *mockRepo) GetLatest(ctx context.Context, offset, limit int) ([]*domain.Quote, error) {
+	return m.GetLatestFunc(ctx, offset, limit)
 }
-func (m *mockRepo) GetTop(ctx context.Context, page, limit int) ([]*domain.Quote, error) {
-	return m.GetTopFunc(ctx, page, limit)
+func (m *mockRepo) GetTop(ctx context.Context, offset, limit int) ([]*domain.Quote, error) {
+	return m.GetTopFunc(ctx, offset, limit)
 }
 func (m *mockRepo) GetRandom(ctx context.Context) (*domain.Quote, error) {
 	return m.GetRandomFunc(ctx)
@@ -101,7 +101,7 @@ func TestParseVote(t *testing.T) {
 
 func TestListHandler(t *testing.T) {
 	repo := &mockRepo{
-		GetLatestFunc: func(ctx context.Context, page, limit int) ([]*domain.Quote, error) {
+		GetLatestFunc: func(ctx context.Context, offset, limit int) ([]*domain.Quote, error) {
 			return []*domain.Quote{{ID: 1, Quote: "q1"}, {ID: 2, Quote: "q2"}}, nil
 		},
 	}

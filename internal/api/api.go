@@ -1,7 +1,9 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"html"
 	"html/template"
@@ -12,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/hionay/quotes/internal/config"
 	"github.com/hionay/quotes/internal/domain"
@@ -38,22 +41,39 @@ func NewAPI(cfg *config.Config, logger *slog.Logger, db repository.Connection) *
 	}
 
 	mux := http.NewServeMux()
-	mux.Handle("/", api.listHandler(api.quoteRepo.GetLatest))
-	mux.Handle("/top", api.listHandler(api.quoteRepo.GetTop))
-	mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.Dir("static"))))
-	mux.HandleFunc("/random", api.randomHandler)
-	mux.HandleFunc("/add", api.addQuote)
-	mux.HandleFunc("/vote", api.voteHandler)
-	mux.HandleFunc("/quote/", api.viewHandler)
+	mux.Handle("GET /{$}", api.listHandler(api.quoteRepo.GetLatest))
+	mux.Handle("GET /top", api.listHandler(api.quoteRepo.GetTop))
+	mux.HandleFunc("GET /random", api.randomHandler)
+	mux.HandleFunc("GET /quote/{id}", api.viewHandler)
+	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.Dir("static"))))
+	mux.HandleFunc("GET /favicon.ico", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, "static/favicon.ico")
+	})
+	mux.HandleFunc("POST /add", api.addQuote)
+	mux.HandleFunc("POST /vote", api.voteHandler)
 
 	api.srv = &http.Server{
 		Addr:         ":" + strconv.Itoa(cfg.ServerPort()),
-		Handler:      mux,
+		Handler:      commonMiddleware(http.NewCrossOriginProtection().Handler(mux)),
 		ReadTimeout:  apiReadTimeout,
 		WriteTimeout: apiWriteTimeout,
 		IdleTimeout:  apiIdleTimeout,
 	}
 	return api
+}
+
+// commonMiddleware sets the headers every response needs and limits the size of
+// request bodies.
+func commonMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "same-origin")
+		h.Set("Cache-Control", "no-cache")
+		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (a *API) ListenAndServe() error {
@@ -72,20 +92,25 @@ func (a *API) Shutdown() error {
 }
 
 func (a *API) listHandler(
-	fetch func(ctx context.Context, page, limit int) ([]*domain.Quote, error),
+	fetch func(ctx context.Context, offset, limit int) ([]*domain.Quote, error),
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		page := parsePage(r)
-		q, err := fetch(r.Context(), page, defaultLimit)
+		// The extra row only tells whether there is a next page.
+		q, err := fetch(r.Context(), (page-1)*defaultLimit, defaultLimit+1)
 		if err != nil {
 			a.error(w, http.StatusInternalServerError, "fetching quotes", err)
 			return
 		}
+		hasNext := len(q) > defaultLimit
+		if hasNext {
+			q = q[:defaultLimit]
+		}
 		vms := toViewModels(q)
-		a.render(w, "index.html", map[string]any{
+		a.render(w, http.StatusOK, "index.html", map[string]any{
 			"Quotes":   vms,
 			"HasPrev":  page > 1,
-			"HasNext":  len(q) == defaultLimit,
+			"HasNext":  hasNext,
 			"PrevPage": page - 1,
 			"NextPage": page + 1,
 			"Endpoint": path.Clean(r.URL.Path),
@@ -95,15 +120,22 @@ func (a *API) listHandler(
 
 func (a *API) randomHandler(w http.ResponseWriter, r *http.Request) {
 	quote, err := a.quoteRepo.GetRandom(r.Context())
+	if errors.Is(err, sql.ErrNoRows) {
+		a.render(w, http.StatusOK, "index.html", map[string]any{})
+		return
+	}
 	if err != nil {
 		a.error(w, http.StatusInternalServerError, "fetching random quote", err)
 		return
 	}
 	vms := toViewModels([]*domain.Quote{quote})
-	a.render(w, "index.html", map[string]any{"Quotes": vms})
+	a.render(w, http.StatusOK, "index.html", map[string]any{"Quotes": vms})
 }
 
 func (a *API) voteHandler(w http.ResponseWriter, r *http.Request) {
+	if !a.parseForm(w, r) {
+		return
+	}
 	id, vote, err := parseVote(r)
 	if err != nil {
 		a.error(w, http.StatusBadRequest, "invalid vote request", err)
@@ -120,12 +152,16 @@ func (a *API) voteHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	quote, err := a.quoteRepo.GetByID(r.Context(), id)
+	if errors.Is(err, sql.ErrNoRows) {
+		a.error(w, http.StatusNotFound, "quote not found", err)
+		return
+	}
 	if err != nil {
 		a.error(w, http.StatusInternalServerError, "fetching updated quote", err)
 		return
 	}
 	vm := toViewModels([]*domain.Quote{quote})[0]
-	a.render(w, "quote-card.html", vm)
+	a.render(w, http.StatusOK, "quote-card.html", vm)
 }
 
 func (a *API) viewHandler(w http.ResponseWriter, r *http.Request) {
@@ -136,17 +172,20 @@ func (a *API) viewHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	quote, err := a.quoteRepo.GetByID(r.Context(), id)
-	if err != nil {
+	if errors.Is(err, sql.ErrNoRows) {
 		a.error(w, http.StatusNotFound, "quote not found", err)
 		return
 	}
+	if err != nil {
+		a.error(w, http.StatusInternalServerError, "fetching quote", err)
+		return
+	}
 	vms := toViewModels([]*domain.Quote{quote})
-	a.render(w, "index.html", map[string]any{"Quotes": vms})
+	a.render(w, http.StatusOK, "index.html", map[string]any{"Quotes": vms})
 }
 
 func (a *API) addQuote(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		a.error(w, http.StatusMethodNotAllowed, "use POST to add quote", nil)
+	if !a.parseForm(w, r) {
 		return
 	}
 	quote := &domain.Quote{
@@ -155,6 +194,10 @@ func (a *API) addQuote(w http.ResponseWriter, r *http.Request) {
 		Date:    time.Now(),
 		IP:      r.RemoteAddr,
 	}
+	if msg := validateQuote(quote); msg != "" {
+		a.error(w, http.StatusUnprocessableEntity, msg, nil)
+		return
+	}
 	if err := a.quoteRepo.Create(r.Context(), quote); err != nil {
 		a.error(w, http.StatusInternalServerError, "adding quote", err)
 		return
@@ -162,9 +205,34 @@ func (a *API) addQuote(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
-func (a *API) render(w http.ResponseWriter, tpl string, data any) {
-	if err := a.tmpl.ExecuteTemplate(w, tpl, data); err != nil {
+// parseForm reads a urlencoded or multipart body. If it can't, it answers the
+// request and returns false. r.FormValue alone would ignore the error.
+func (a *API) parseForm(w http.ResponseWriter, r *http.Request) bool {
+	err := r.ParseForm()
+	if err == nil {
+		err = r.ParseMultipartForm(maxBodyBytes)
+	}
+	if err == nil || errors.Is(err, http.ErrNotMultipart) {
+		return true
+	}
+	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+		a.error(w, http.StatusRequestEntityTooLarge, "request too large", err)
+	} else {
+		a.error(w, http.StatusBadRequest, "invalid form", err)
+	}
+	return false
+}
+
+func (a *API) render(w http.ResponseWriter, status int, tpl string, data any) {
+	var buf bytes.Buffer
+	if err := a.tmpl.ExecuteTemplate(&buf, tpl, data); err != nil {
 		a.error(w, http.StatusInternalServerError, "rendering "+tpl, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	if _, err := buf.WriteTo(w); err != nil {
+		a.logger.Error("writing response", slog.Any("error", err))
 	}
 }
 
@@ -185,14 +253,26 @@ func parsePage(r *http.Request) int {
 }
 
 func parseVote(r *http.Request) (id int, vote string, _ error) {
-	q := r.URL.Query()
-	vote = q.Get("type")
+	vote = r.FormValue("type")
 	if vote != "up" && vote != "down" {
 		return 0, "", errors.New("must be up or down")
 	}
-	idStr := q.Get("id")
+	idStr := r.FormValue("id")
 	id, err := strconv.Atoi(idStr)
 	return id, vote, err
+}
+
+// validateQuote returns a message for the user, or "" if the quote is valid.
+func validateQuote(q *domain.Quote) string {
+	switch {
+	case q.Quote == "":
+		return "Enter a quote."
+	case utf8.RuneCountInString(q.Quote) > maxQuoteLen:
+		return "Keep the quote under 10,000 characters."
+	case utf8.RuneCountInString(q.Comment) > maxCommentLen:
+		return "Keep the comment under 500 characters."
+	}
+	return ""
 }
 
 func toViewModels(quotes []*domain.Quote) []Quote {

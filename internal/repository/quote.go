@@ -52,14 +52,14 @@ func (qr *QuoteRepository) GetByID(ctx context.Context, id int) (*domain.Quote, 
 	return scanQuote(row)
 }
 
-func (qr *QuoteRepository) GetLatest(ctx context.Context, page, limit int) ([]*domain.Quote, error) {
-	query := baseSelect + " ORDER BY date DESC LIMIT ? OFFSET ?"
-	return qr.queryQuotes(ctx, query, limit, (page-1)*limit)
+func (qr *QuoteRepository) GetLatest(ctx context.Context, offset, limit int) ([]*domain.Quote, error) {
+	query := baseSelect + " ORDER BY date DESC, id DESC LIMIT ? OFFSET ?"
+	return qr.queryQuotes(ctx, query, limit, offset)
 }
 
-func (qr *QuoteRepository) GetTop(ctx context.Context, page, limit int) ([]*domain.Quote, error) {
-	query := baseSelect + " ORDER BY likes DESC LIMIT ? OFFSET ?"
-	return qr.queryQuotes(ctx, query, limit, (page-1)*limit)
+func (qr *QuoteRepository) GetTop(ctx context.Context, offset, limit int) ([]*domain.Quote, error) {
+	query := baseSelect + " ORDER BY likes DESC, id DESC LIMIT ? OFFSET ?"
+	return qr.queryQuotes(ctx, query, limit, offset)
 }
 
 func (qr *QuoteRepository) GetRandom(ctx context.Context) (*domain.Quote, error) {
