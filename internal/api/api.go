@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"html"
 	"html/template"
 	"log/slog"
 	"net/http"
@@ -17,7 +18,9 @@ import (
 	"github.com/hionay/quotes/internal/repository"
 )
 
-var tagRe = regexp.MustCompile(`<([^<]+)>`)
+// brRe matches the line breaks found in stored quotes: "<br>" variants with an
+// optional CR before and an optional newline after.
+var brRe = regexp.MustCompile(`(?i)\r?<br\s*(?:\\?/)?>(?:\r?\n)?`)
 
 type API struct {
 	srv       *http.Server
@@ -147,8 +150,8 @@ func (a *API) addQuote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	quote := &domain.Quote{
-		Quote:   nl2br(r.FormValue("quote")),
-		Comment: nl2br(r.FormValue("comment")),
+		Quote:   normalizeInput(r.FormValue("quote")),
+		Comment: normalizeInput(r.FormValue("comment")),
 		Date:    time.Now(),
 		IP:      r.RemoteAddr,
 	}
@@ -197,10 +200,9 @@ func toViewModels(quotes []*domain.Quote) []Quote {
 	for i, q := range quotes {
 		vms[i] = Quote{
 			ID:      q.ID,
-			Quote:   sanitize(q.Quote),
-			Comment: sanitize(q.Comment),
+			Quote:   plainText(q.Quote),
+			Comment: plainText(q.Comment),
 			Date:    q.Date,
-			IP:      q.IP,
 			Likes:   q.Likes,
 			Votes:   q.Votes,
 		}
@@ -208,20 +210,16 @@ func toViewModels(quotes []*domain.Quote) []Quote {
 	return vms
 }
 
-func nl2br(s string) string {
-	return strings.ReplaceAll(s, "\n", "<br />")
+// normalizeInput turns the CRLF line breaks of submitted forms into LF and trims
+// surrounding whitespace.
+func normalizeInput(s string) string {
+	return strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n"))
 }
 
-func sanitize(raw string) template.HTML {
-	r := strings.NewReplacer(
-		"<br />", "<br>",
-		`<br \/>`, "<br>",
-	)
-	raw = r.Replace(raw)
-	return template.HTML(tagRe.ReplaceAllStringFunc(raw, func(m string) string {
-		if m == "<br>" {
-			return m
-		}
-		return template.HTMLEscapeString(m)
-	}))
+// plainText converts a stored quote to plain text. Older rows hold HTML line
+// breaks and entities. The result is not safe HTML: templates must escape it.
+func plainText(s string) string {
+	s = brRe.ReplaceAllString(s, "\n")
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	return html.UnescapeString(s)
 }

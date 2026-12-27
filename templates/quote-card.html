@@ -1,7 +1,7 @@
 {{define "quote-card.html"}}
 <article id="quote-{{.ID}}" class="w-full bg-[#302d41] rounded-lg p-6 shadow-lg mx-auto">
-  <p class="text-base leading-relaxed text-[#cdd6f4] mb-4">{{.Quote}}</p>
-  <p class="text-sm text-[#6e6a86] mb-4">{{if .Comment}}{{.Comment}}{{else}}—{{end}}</p>
+  <p class="text-base leading-relaxed text-[#cdd6f4] mb-4 whitespace-pre-line">{{.Quote}}</p>
+  <p class="text-sm text-[#6e6a86] mb-4 whitespace-pre-line">{{if .Comment}}{{.Comment}}{{else}}—{{end}}</p>
   <div class="flex justify-between items-center">
     <div class="flex items-center space-x-4">
       <button
