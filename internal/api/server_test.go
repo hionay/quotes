@@ -528,3 +528,19 @@ func TestCardControlsNameTheirQuote(t *testing.T) {
 		t.Errorf("names = %v; want 4", seen)
 	}
 }
+
+// Without these, voting reloads the page, or htmx adds a <style> that the CSP blocks.
+func TestHtmxWiring(t *testing.T) {
+	h, a := newTestServer(t)
+	addQuotes(t, a, 1)
+	body := get(h, "/").Body.String()
+	for _, want := range []string{
+		`hx-post="/vote" hx-target="#score-1" hx-swap="innerHTML"`,
+		`<output id="score-1">`,
+		`<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false}'>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page has no %s", want)
+		}
+	}
+}
