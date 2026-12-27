@@ -1,15 +1,11 @@
 package api
 
-import (
-	"html/template"
-	"time"
-)
+import "time"
 
 type Quote struct {
 	Date    time.Time
-	Quote   template.HTML
-	Comment template.HTML
-	IP      string
+	Quote   string
+	Comment string
 	ID      int
 	Likes   int
 	Votes   int

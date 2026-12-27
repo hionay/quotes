@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -148,6 +149,78 @@ func TestAddQuote(t *testing.T) {
 	}
 	if created.Comment != "nice" {
 		t.Errorf("created.Comment = %q; want %q", created.Comment, "nice")
+	}
+}
+
+func TestAddQuoteStoresPlainText(t *testing.T) {
+	var created *domain.Quote
+	repo := &mockRepo{
+		CreateFunc: func(ctx context.Context, q *domain.Quote) error {
+			created = q
+			return nil
+		},
+	}
+	a := &API{quoteRepo: repo, logger: slog.Default()}
+	form := url.Values{
+		"quote":   {"\r\n<+onay> hi\r\n\r\n<ayse> hey \n"},
+		"comment": {" first\r\nsecond "},
+	}
+	r := httptest.NewRequest(http.MethodPost, "/add", strings.NewReader(form.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	a.addQuote(httptest.NewRecorder(), r)
+	if created == nil {
+		t.Fatal("expected quote to be created, got nil")
+	}
+	if want := "<+onay> hi\n\n<ayse> hey"; created.Quote != want {
+		t.Errorf("created.Quote = %q; want %q", created.Quote, want)
+	}
+	if want := "first\nsecond"; created.Comment != want {
+		t.Errorf("created.Comment = %q; want %q", created.Comment, want)
+	}
+}
+
+func TestPlainText(t *testing.T) {
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{"unclosed tag", "<img src=x onerror=alert(1) ", "<img src=x onerror=alert(1) "},
+		{"arrow after break", "a<br />-> b", "a\n-> b"},
+		{"old storage format", "a\r<br />\r<br />b", "a\n\nb"},
+		{"php nl2br format", "a<br />\r\nb", "a\nb"},
+		{"html break", "a<br>b", "a\nb"},
+		{"xhtml break", "a<br/>b", "a\nb"},
+		{"escaped slash break", `a<br \/>b`, "a\nb"},
+		{"uppercase break", "a<BR>b", "a\nb"},
+		{"plain crlf", "a\r\nb", "a\nb"},
+		{"entities", "&lt;+onay&gt; hi", "<+onay> hi"},
+		{"escaped break stays text", "a&lt;br&gt;b", "a<br>b"},
+		{"nickname", "<+onay> hi", "<+onay> hi"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := plainText(tt.in); got != tt.want {
+				t.Errorf("plainText(%q) = %q; want %q", tt.in, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestQuoteCardEscapesText(t *testing.T) {
+	const payload = "<img src=x onerror=alert(1) "
+	tmpl := template.Must(template.ParseFiles("../../templates/quote-card.html"))
+	vm := toViewModels([]*domain.Quote{{ID: 1, Quote: payload, Comment: payload}})[0]
+
+	var b strings.Builder
+	if err := tmpl.ExecuteTemplate(&b, "quote-card.html", vm); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(b.String(), "<img") {
+		t.Errorf("card contains an unescaped tag:\n%s", b.String())
+	}
+	if got := strings.Count(b.String(), "&lt;img src=x onerror=alert(1) "); got != 2 {
+		t.Errorf("escaped payload appears %d times; want 2 (quote and comment)", got)
 	}
 }
 
