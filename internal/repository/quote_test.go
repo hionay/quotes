@@ -82,7 +82,7 @@ func TestGetLatestPaging(t *testing.T) {
 	for _, y := range []int{2020, 2021, 2022} {
 		mustCreate(t, r, time.Date(y, 1, 1, 0, 0, 0, 0, time.UTC))
 	}
-	p1, err := r.GetLatest(ctx, 1, 2)
+	p1, err := r.GetLatest(ctx, 0, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,6 +92,25 @@ func TestGetLatestPaging(t *testing.T) {
 	}
 	if !slices.Equal(ids(p1), []int{3, 2}) || !slices.Equal(ids(p2), []int{1}) {
 		t.Fatalf("pages = %v %v", ids(p1), ids(p2))
+	}
+}
+
+func TestTiesSortNewestIDFirst(t *testing.T) {
+	ctx := context.Background()
+	r, _ := tempDB(t)
+	for range 3 {
+		mustCreate(t, r, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	}
+	latest, err := r.GetLatest(ctx, 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	top, err := r.GetTop(ctx, 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []int{3, 2, 1}; !slices.Equal(ids(latest), want) || !slices.Equal(ids(top), want) {
+		t.Fatalf("latest = %v, top = %v, want %v", ids(latest), ids(top), want)
 	}
 }
 
@@ -106,7 +125,7 @@ func TestGetTopAndVotes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	top, err := r.GetTop(ctx, 1, 10)
+	top, err := r.GetTop(ctx, 0, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +164,7 @@ func TestZeroDate(t *testing.T) {
 	if err != nil || !q.Date.IsZero() {
 		t.Fatalf("q = %+v, err = %v", q, err)
 	}
-	latest, err := r.GetLatest(ctx, 1, 10)
+	latest, err := r.GetLatest(ctx, 0, 10)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -10,3 +10,11 @@ const (
 )
 
 const defaultLimit = 10
+
+const (
+	// maxBodyBytes fits the longest quote and comment: percent-encoding takes up
+	// to 12 bytes per character.
+	maxBodyBytes  = 128 << 10
+	maxQuoteLen   = 10_000 // characters
+	maxCommentLen = 500    // characters
+)
