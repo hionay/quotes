@@ -1,0 +1,220 @@
+:root {
+  color-scheme: light dark;
+
+  --bg: light-dark(#eff1f5, #1e1e2e);
+  --surface: light-dark(#ffffff, #302d41);
+  --text: light-dark(#3c3f58, #cdd6f4);
+  --muted: light-dark(#5c5f77, #a6adc8);
+  --border: light-dark(#7c7f93, #8a8fa8);
+  --accent: light-dark(#7a2fd0, #c6a0f6);
+  --on-accent: light-dark(#ffffff, #1e1e2e);
+  --danger: light-dark(#b80f35, #f38ba8);
+
+  --control: 2.75rem; /* 44px, the smallest comfortable tap target */
+}
+
+*, ::before, ::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  max-inline-size: 44rem;
+  margin: 0 auto;
+  padding: 1rem 1rem 5rem; /* the bottom leaves room for messages */
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+}
+
+h1 { margin: 0; font-size: 1.5rem; line-height: 1.25; }
+p { margin: 0; }
+a { color: var(--accent); }
+
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.visually-hidden,
+.skip-link:not(:focus, :active) {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Fixed, so the page doesn't move when it appears. */
+.skip-link:is(:focus, :active) {
+  position: fixed;
+  inset-block-start: 0.5rem;
+  inset-inline-start: 0.5rem;
+  z-index: 1;
+  padding: 0.625rem 1rem;
+  border-radius: 0.5rem;
+  background: var(--surface);
+}
+
+/* Header */
+
+.site-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin-block-end: 1.5rem;
+}
+
+.site-name {
+  padding-block: 0.25rem;
+  color: var(--text);
+  font-size: 1.5rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+nav { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+
+nav a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--control);
+  padding-inline: 1rem;
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  color: var(--text);
+  text-decoration: none;
+}
+
+nav a[aria-current] {
+  background: var(--accent);
+  color: var(--on-accent);
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+
+.pagination { justify-content: space-between; }
+.pagination a { border-color: var(--border); }
+.pagination [rel="next"] { margin-inline-start: auto; }
+
+/* Content */
+
+main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
+
+.card {
+  padding: 1.25rem;
+  border: 1px solid transparent; /* visible in forced colors */
+  border-radius: 0.75rem;
+  background: var(--surface);
+}
+
+blockquote {
+  margin: 0;
+  font-family: ui-monospace, monospace;
+  font-size: 0.9375rem;
+  line-height: 1.6;
+}
+
+blockquote, .comment { white-space: pre-line; overflow-wrap: anywhere; }
+.comment { margin-block-start: 0.75rem; color: var(--muted); }
+
+.card footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin-block-start: 1rem;
+}
+
+.vote { display: flex; align-items: center; gap: 0.5rem; }
+.vote output { min-inline-size: 2.5ch; text-align: center; font-variant-numeric: tabular-nums; }
+
+.permalink {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--control);
+  margin-inline-start: auto;
+  color: var(--muted);
+}
+
+/* Controls */
+
+button, input, textarea { font: inherit; }
+
+button {
+  min-inline-size: var(--control);
+  min-block-size: var(--control);
+  padding-inline: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.copy { border-color: transparent; text-decoration: underline; }
+
+.primary {
+  justify-self: start;
+  padding-inline: 1.25rem;
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+@media (hover: hover) {
+  nav a:hover, .copy:hover, .vote button:hover { border-color: var(--accent); }
+  .site-name:hover, .primary:hover { text-decoration: underline; }
+}
+
+/* Add form */
+
+summary { padding-block: 0.625rem; margin-block: -0.625rem; font-weight: 600; cursor: pointer; }
+
+.quote-form { display: grid; gap: 1.25rem; margin-block-start: 1.25rem; }
+.field { display: grid; gap: 0.375rem; }
+label { font-weight: 600; }
+.error { color: var(--danger); }
+
+input, textarea {
+  inline-size: 100%;
+  min-block-size: var(--control);
+  padding: 0.625rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--bg);
+  color: var(--text);
+}
+
+[aria-invalid="true"] { border: 2px solid var(--danger); }
+
+textarea {
+  field-sizing: content;
+  min-block-size: calc(4lh + 1.25rem);
+  max-block-size: 20lh;
+  resize: vertical;
+  font-family: ui-monospace, monospace;
+}
+
+/* Messages stay in the page while empty: display: none can stop announcements. */
+
+.messages {
+  position: fixed;
+  inset-block-end: 1rem;
+  inset-inline: 1rem;
+  display: grid;
+  justify-items: center;
+  pointer-events: none;
+}
+
+.messages > :not(:empty) {
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--surface);
+}
+
+#alert:not(:empty) { border-color: var(--danger); color: var(--danger); }

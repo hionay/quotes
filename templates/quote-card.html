@@ -1,35 +1,16 @@
 {{define "quote-card.html"}}
-<article id="quote-{{.ID}}" class="w-full bg-[#302d41] rounded-lg p-6 shadow-lg mx-auto">
-  <p class="text-base leading-relaxed text-[#cdd6f4] mb-4 whitespace-pre-line">{{.Quote}}</p>
-  <p class="text-sm text-[#6e6a86] mb-4 whitespace-pre-line">{{if .Comment}}{{.Comment}}{{else}}—{{end}}</p>
-  <div class="flex justify-between items-center">
-    <div class="flex items-center space-x-4">
-      <button
-        hx-post="/vote?id={{.ID}}&type=up"
-        hx-target="#quote-{{.ID}}"
-        hx-swap="outerHTML"
-        class="flex items-center space-x-1 focus:outline-none"
-        title="Like"
-      >
-        <span class="text-[#a6e3a1] text-lg">👍</span>
-      </button>
-      <button
-        hx-post="/vote?id={{.ID}}&type=down"
-        hx-target="#quote-{{.ID}}"
-        hx-swap="outerHTML"
-        class="text-[#f38ba8] text-lg focus:outline-none"
-        title="Dislike"
-      >👎</button>
-      <a
-      href="/quote/{{.ID}}"
-      class="text-[#f5c2e7] text-lg focus:outline-none"
-      title="Share this quote"
-    >🔗</a>
-      <span class="text-sm text-[#ded0f0] font-medium">Likes: {{.Likes}}</span>
-    </div>
-    <a href="/quote/{{.ID}}" class="text-[#b4a6c6] text-sm hover:underline">
-      <time datetime='{{.Date.Format "2006-01-02T15:04:05Z07:00"}}'>{{.Date.Format "Jan 2, 2006"}}</time>
-    </a>
-  </div>
+<article id="quote-{{.ID}}" class="card">
+  <blockquote>{{.Quote}}</blockquote>
+  {{if .Comment}}<p class="comment">{{.Comment}}</p>{{end}}
+  <footer>
+    <form class="vote" method="post" action="/vote" hx-post="/vote" hx-target="#score-{{.ID}}" hx-swap="innerHTML" hx-sync="this:drop">
+      <input type="hidden" name="id" value="{{.ID}}">
+      <button name="type" value="up" aria-label="Upvote quote {{.ID}}"><span aria-hidden="true">▲</span></button>
+      <output id="score-{{.ID}}">{{template "score.html" .}}</output>
+      <button name="type" value="down" aria-label="Downvote quote {{.ID}}"><span aria-hidden="true">▼</span></button>
+    </form>
+    <button type="button" class="copy" data-copy-link="/quote/{{.ID}}" hidden>Copy link<span class="visually-hidden"> to quote {{.ID}}</span></button>
+    <a href="/quote/{{.ID}}" class="permalink">{{if .Date.IsZero}}#{{.ID}}{{else}}<span class="visually-hidden">Quote {{.ID}}, </span><time datetime="{{.Date.Format "2006-01-02T15:04:05Z07:00"}}">{{.Date.Format "Jan 2, 2006"}}</time>{{end}}</a>
+  </footer>
 </article>
 {{end}}
