@@ -112,7 +112,7 @@ func TestListHandler(t *testing.T) {
 	}
 	r := httptest.NewRequest(http.MethodGet, "/?page=2", nil)
 	w := httptest.NewRecorder()
-	h := a.listHandler(repo.GetLatest)
+	h := a.listHandler(page{}, repo.GetLatest)
 	h(w, r)
 	res := w.Result()
 	if res.StatusCode != http.StatusOK {
@@ -209,7 +209,7 @@ func TestPlainText(t *testing.T) {
 
 func TestQuoteCardEscapesText(t *testing.T) {
 	const payload = "<img src=x onerror=alert(1) "
-	tmpl := template.Must(template.ParseFiles("../../templates/quote-card.html"))
+	tmpl := template.Must(template.ParseFiles("../../templates/quote-card.html", "../../templates/score.html"))
 	vm := toViewModels([]*domain.Quote{{ID: 1, Quote: payload, Comment: payload}})[0]
 
 	var b strings.Builder
@@ -241,10 +241,11 @@ func TestVoteHandler(t *testing.T) {
 	a := &API{
 		logger:    slog.Default(),
 		quoteRepo: repo,
-		tmpl:      template.Must(template.New("quote-card.html").Parse(`quote {{.ID}}`)),
+		tmpl:      template.Must(template.New("score.html").Parse(`quote {{.ID}}`)),
 	}
 
-	r := httptest.NewRequest(http.MethodGet, "/vote?id=7&type=up", nil)
+	r := httptest.NewRequest(http.MethodPost, "/vote?id=7&type=up", nil)
+	r.Header.Set("HX-Request", "true")
 	w := httptest.NewRecorder()
 	a.voteHandler(w, r)
 	res := w.Result()

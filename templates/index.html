@@ -1,96 +1,80 @@
 <!DOCTYPE html>
-<html lang="en" class="scroll-smooth">
+<html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Quotes</title>
-  <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Title}}</title>
+  <meta name="description" content="Quotes collected from friends' chats since 2006.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#eff1f5" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1e1e2e" media="(prefers-color-scheme: dark)">
+  <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false}'>
   <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32x32.png">
   <link rel="icon" type="image/png" sizes="16x16" href="/static/favicon-16x16.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png">
   <link rel="manifest" href="/static/site.webmanifest">
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://unpkg.com/htmx.org@2.0.4"></script>
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/htmx-2.0.11.min.js" defer></script>
+  <script src="/static/app.js" defer></script>
 </head>
-<body class="bg-[#1e1e2e] min-h-screen flex flex-col items-center py-12 px-2">
-  <header class="w-full max-w-lg px-6 py-4 bg-[#302d41] rounded-lg shadow-md mb-8 flex justify-between items-center">
-    <h1 class="text-3xl font-extrabold">
-      <a href="/" class="text-[#f5c2e7] hover:underline">Quotes</a>
-    </h1>
-    <nav class="flex space-x-2">
-      <button
-        hx-get="/"
-        hx-target="#quote-list"
-        hx-swap="innerHTML"
-        hx-select="#quote-list"
-        class="px-3 py-1 bg-[#c6a0f6] hover:bg-[#d0bdf4] text-[#302d41] rounded-md transition"
-      >Latest</button>
-      <button
-        hx-get="/top"
-        hx-target="#quote-list"
-        hx-swap="innerHTML"
-        hx-select="#quote-list"
-        class="px-3 py-1 bg-[#fab387] hover:bg-[#ffd598] text-[#302d41] rounded-md transition"
-      >Top</button>
-      <button
-        hx-get="/random"
-        hx-target="#quote-list"
-        hx-swap="innerHTML"
-        hx-select="#quote-list"
-        class="px-3 py-1 bg-[#f5c2e7] hover:bg-[#f8dcf2] text-[#302d41] rounded-md transition"
-      >Random</button>
+<body>
+  <a href="#main" class="skip-link">Skip to content</a>
+  <header class="site-header">
+    <a href="/" class="site-name">Quotes</a>
+    <nav aria-label="Quotes">
+      <a href="/"{{if eq .Active "latest"}} aria-current="page"{{end}}>Latest</a>
+      <a href="/top"{{if eq .Active "top"}} aria-current="page"{{end}}>Top</a>
+      <a href="/random"{{if eq .Active "random"}} aria-current="page"{{end}}>Random</a>
     </nav>
   </header>
 
-  <main class="w-full max-w-lg flex-1 flex flex-col items-center gap-6">
-    <aside class="w-full bg-[#302d41] rounded-lg p-6 shadow-lg">
-      <h2 class="text-xl font-semibold text-[#caa3bf] mb-4 text-center">➕ Add a Quote</h2>
-      <form hx-post="/add" hx-target="#quote-list" hx-swap="innerHTML" hx-select="#quote-list" class="space-y-4">
-        <textarea
-          name="quote"
-          required
-          rows="4"
-          class="w-full bg-[#1e1e2e] border border-[#46394d] rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-[#c6a0f6] text-[#cdd6f4]"
-          placeholder="Your quote..."
-        ></textarea>
-        <input
-          type="text"
-          name="comment"
-          class="w-full bg-[#1e1e2e] border border-[#46394d] rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-[#c6a0f6] text-[#cdd6f4]"
-          placeholder="Optional comment"
-        />
-        <button
-          type="submit"
-          class="w-full bg-[#caa3bf] hover:bg-[#edc0e0] text-[#1e1e2e] font-medium py-2 rounded-lg transition"
-        >Add Quote</button>
-      </form>
-    </aside>
-    <section id="quote-list" class="w-full flex flex-col gap-6">
-      {{range .Quotes}}
-        {{template "quote-card.html" .}}
-      {{end}}
-      <div class="flex justify-between items-center mt-4">
-        {{if .HasPrev}}
-          <button
-            hx-get="{{.Endpoint}}?page={{.PrevPage}}"
-            hx-target="#quote-list"
-            hx-swap="innerHTML"
-            hx-select="#quote-list"
-            class="px-3 py-1 bg-[#c6a0f6] hover:bg-[#d0bdf4] text-[#302d41] rounded-md transition"
-          >← Prev</button>
-        {{else}}
-          <span></span>
-        {{end}}
-        {{if .HasNext}}
-          <button
-            hx-get="{{.Endpoint}}?page={{.NextPage}}"
-            hx-target="#quote-list"
-            hx-swap="innerHTML"
-            hx-select="#quote-list"
-            class="px-3 py-1 bg-[#f5c2e7] hover:bg-[#f8dcf2] text-[#302d41] rounded-md transition"
-          >Next →</button>
-        {{end}}
-      </div>
+  <main id="main" tabindex="-1">
+    {{- if .FormOnly}}
+    <section class="card">
+      <h1>Add a quote</h1>
+      {{template "quote-form" .Form}}
     </section>
+    {{- else}}
+    <details class="card">
+      <summary>Add a quote</summary>
+      {{template "quote-form" .Form}}
+    </details>
+    <h1>{{.Heading}}</h1>
+    {{range .Quotes}}
+      {{- template "quote-card.html" .}}
+    {{else}}
+    <p>{{.Message}}</p>
+    {{end}}
+    {{- if or .HasPrev .HasNext}}
+    <nav class="pagination" aria-label="Pagination">
+      {{if .HasPrev}}<a href="{{.Endpoint}}?page={{.PrevPage}}" rel="prev">Previous</a>{{end}}
+      {{if .HasNext}}<a href="{{.Endpoint}}?page={{.NextPage}}" rel="next">Next</a>{{end}}
+    </nav>
+    {{- end}}
+    {{- end}}
   </main>
+
+  <div class="messages">
+    <div id="status" role="status"></div>
+    <div id="alert" role="alert"></div>
+  </div>
 </body>
 </html>
+
+{{define "quote-form"}}
+<form class="quote-form" method="post" action="/add">
+  <div class="field">
+    <label for="quote">Quote (required)</label>
+    {{if .QuoteError}}<p id="quote-error" class="error">{{.QuoteError}}</p>{{end}}
+    <textarea id="quote" name="quote" rows="4" required maxlength="10000"
+      {{- if .QuoteError}} aria-invalid="true" aria-describedby="quote-error" autofocus{{end}}>{{.Quote}}</textarea>
+  </div>
+  <div class="field">
+    <label for="comment">Comment (optional)</label>
+    {{if .CommentError}}<p id="comment-error" class="error">{{.CommentError}}</p>{{end}}
+    <input id="comment" name="comment" type="text" maxlength="500" value="{{.Comment}}"
+      {{- if .CommentError}} aria-invalid="true" aria-describedby="comment-error"{{if not .QuoteError}} autofocus{{end}}{{end}}>
+  </div>
+  <button type="submit" class="primary">Add quote</button>
+</form>
+{{end}}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
@@ -84,7 +85,7 @@ func TestRoutes(t *testing.T) {
 		{http.MethodPost, "/", http.StatusMethodNotAllowed},
 		{http.MethodGet, "/add", http.StatusMethodNotAllowed},
 		{http.MethodGet, "/vote?id=1&type=up", http.StatusMethodNotAllowed},
-		{http.MethodPost, "/vote?id=1&type=up", http.StatusOK},
+		{http.MethodPost, "/vote?id=1&type=up", http.StatusSeeOther},
 		{http.MethodPost, "/vote?id=999&type=up", http.StatusNotFound},
 	}
 	for _, tt := range tests {
@@ -112,8 +113,8 @@ func TestGetVoteDoesNotVote(t *testing.T) {
 func TestVoteReadsFormBody(t *testing.T) {
 	h, a := newTestServer(t)
 	addQuotes(t, a, 1)
-	if w := serve(h, formRequest("/vote", "id=1&type=down")); w.Code != http.StatusOK {
-		t.Fatalf("status = %d; want %d", w.Code, http.StatusOK)
+	if w := serve(h, formRequest("/vote", "id=1&type=down")); w.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d; want %d", w.Code, http.StatusSeeOther)
 	}
 	q, err := a.quoteRepo.GetByID(t.Context(), 1)
 	if err != nil {
@@ -133,6 +134,8 @@ func TestResponseHeaders(t *testing.T) {
 			"X-Frame-Options":        "DENY",
 			"Referrer-Policy":        "same-origin",
 			"Cache-Control":          "no-cache",
+			"Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; " +
+				"connect-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
 		} {
 			if got := header.Get(name); got != want {
 				t.Errorf("GET %s: %s = %q; want %q", target, name, got, want)
@@ -337,5 +340,207 @@ func TestRenderFailureSendsNoPartialPage(t *testing.T) {
 	}
 	if strings.Contains(w.Body.String(), "partial") {
 		t.Errorf("body = %q; want no partial page", w.Body.String())
+	}
+}
+
+func TestPageTitles(t *testing.T) {
+	h, a := newTestServer(t)
+	addQuotes(t, a, 1)
+	currentRe := regexp.MustCompile(`<a href="([^"]+)" aria-current="page">`)
+	h1Re := regexp.MustCompile(`<h1[^>]*>([^<]*)</h1>`)
+	for _, tt := range []struct {
+		target, title, heading, current string
+	}{
+		{"/", "Quotes", "Latest quotes", "/"},
+		{"/top", "Top quotes · Quotes", "Top quotes", "/top"},
+		{"/random", "Random quote · Quotes", "Random quote", "/random"},
+		{"/quote/1", "Quote #1 · Quotes", "Quote #1", ""},
+		{"/quote/999", "Not found · Quotes", "Quote not found", ""},
+	} {
+		t.Run(tt.target, func(t *testing.T) {
+			body := get(h, tt.target).Body.String()
+			if want := "<title>" + tt.title + "</title>"; !strings.Contains(body, want) {
+				t.Errorf("page has no %q", want)
+			}
+			if got := h1Re.FindAllStringSubmatch(body, -1); len(got) != 1 || got[0][1] != tt.heading {
+				t.Errorf("h1 = %q; want one, %q", got, tt.heading)
+			}
+			var current string
+			if m := currentRe.FindStringSubmatch(body); m != nil {
+				current = m[1]
+			}
+			if current != tt.current {
+				t.Errorf("current nav link = %q; want %q", current, tt.current)
+			}
+		})
+	}
+}
+
+// The CSP blocks inline styles, inline scripts and other origins.
+func TestPagesFollowCSP(t *testing.T) {
+	h, a := newTestServer(t)
+	addQuotes(t, a, 1)
+	for _, target := range []string{"/", "/quote/999"} {
+		body := get(h, target).Body.String()
+		for _, re := range []string{
+			`<(script|link)[^>]*(https?:)?//`, `<script(?:>|[^>]*[^>]>[^<])`, `<style`, `\sstyle=`, `\son[a-z]+=`, `data:`,
+		} {
+			if m := regexp.MustCompile(re).FindString(body); m != "" {
+				t.Errorf("GET %s contains %q", target, m)
+			}
+		}
+		assets := regexp.MustCompile(`(?:src|href)="(/static/[^"]+)"`).FindAllStringSubmatch(body, -1)
+		if len(assets) < 3 {
+			t.Errorf("GET %s has %d static assets; want the stylesheet, scripts and icons", target, len(assets))
+		}
+		for _, m := range assets {
+			if w := get(h, m[1]); w.Code != http.StatusOK {
+				t.Errorf("GET %s = %d; want %d", m[1], w.Code, http.StatusOK)
+			}
+		}
+	}
+}
+
+func TestManifest(t *testing.T) {
+	h, _ := newTestServer(t)
+	w := get(h, "/static/site.webmanifest")
+	if got, want := w.Header().Get("Content-Type"), "application/manifest+json"; got != want {
+		t.Errorf("Content-Type = %q; want %q", got, want)
+	}
+	var m struct {
+		Name      string `json:"name"`
+		ShortName string `json:"short_name"`
+		Icons     []struct{ Src string }
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &m); err != nil {
+		t.Fatal(err)
+	}
+	if m.Name != "Quotes" || m.ShortName != "Quotes" {
+		t.Errorf("names = %q, %q; want Quotes", m.Name, m.ShortName)
+	}
+	if len(m.Icons) == 0 {
+		t.Error("manifest has no icons")
+	}
+	for _, icon := range m.Icons {
+		if w := get(h, icon.Src); w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/png" {
+			t.Errorf("icon %s: status = %d, type = %q", icon.Src, w.Code, w.Header().Get("Content-Type"))
+		}
+	}
+}
+
+func TestInvalidFormKeepsText(t *testing.T) {
+	h, _ := newTestServer(t)
+	for _, tt := range []struct {
+		name, quote, comment string
+		messages             []string
+		focus                string
+	}{
+		{"blank quote", " ", "my <b>comment", []string{"Enter a quote."}, "quote"},
+		{"long quote", strings.Repeat("a", 10001), "", []string{"Keep the quote under 10,000 characters."}, "quote"},
+		{"long comment", "my quote", strings.Repeat("a", 501), []string{"Keep the comment under 500 characters."}, "comment"},
+		{"both", "", strings.Repeat("a", 501), []string{"Enter a quote.", "Keep the comment under 500 characters."}, "quote"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := serve(h, formRequest("/add", url.Values{"quote": {tt.quote}, "comment": {tt.comment}}.Encode()))
+			if w.Code != http.StatusUnprocessableEntity {
+				t.Fatalf("status = %d; want %d", w.Code, http.StatusUnprocessableEntity)
+			}
+			body := w.Body.String()
+			for _, want := range append(tt.messages,
+				"<title>Error: Add a quote · Quotes</title>",
+				template.HTMLEscapeString(strings.TrimSpace(tt.quote)),
+				template.HTMLEscapeString(tt.comment),
+			) {
+				if !strings.Contains(body, want) {
+					t.Errorf("page does not contain %.80q", want)
+				}
+			}
+			if got := strings.Count(body, `aria-invalid="true"`); got != len(tt.messages) {
+				t.Errorf("%d fields are marked invalid; want %d", got, len(tt.messages))
+			}
+			focused := regexp.MustCompile(`name="(\w+)"[^>]*\sautofocus`).FindAllStringSubmatch(body, -1)
+			if len(focused) != 1 || focused[0][1] != tt.focus {
+				t.Errorf("autofocus on %q; want only %q", focused, tt.focus)
+			}
+			if got := strings.Count(body, "<h1"); got != 1 {
+				t.Errorf("page has %d h1 elements; want 1", got)
+			}
+		})
+	}
+}
+
+func TestVoteResponse(t *testing.T) {
+	h, a := newTestServer(t)
+	addQuotes(t, a, 1)
+
+	r := formRequest("/vote", "id=1&type=up")
+	r.Header.Set("HX-Request", "true")
+	w := serve(h, r)
+	text := regexp.MustCompile(`<[^>]*>`).ReplaceAllString(w.Body.String(), "")
+	if got := strings.Join(strings.Fields(text), " "); w.Code != http.StatusOK || got != "Score 1" {
+		t.Errorf("htmx vote = %d %q; want 200 with only the score", w.Code, got)
+	}
+
+	w = serve(h, formRequest("/vote", "id=1&type=up"))
+	if got := w.Header().Get("Location"); w.Code != http.StatusSeeOther || got != "/quote/1" {
+		t.Errorf("plain vote = %d to %q; want 303 to /quote/1", w.Code, got)
+	}
+}
+
+func TestEmptyStates(t *testing.T) {
+	h, _ := newTestServer(t)
+	for target, want := range map[string]string{
+		"/":           "No quotes yet. Add the first one.",
+		"/random":     "No quotes yet. Add the first one.",
+		"/top?page=3": "No more quotes.",
+	} {
+		if body := get(h, target).Body.String(); !strings.Contains(body, want) {
+			t.Errorf("GET %s does not say %q", target, want)
+		}
+	}
+}
+
+func TestQuoteWithoutDateLinksByNumber(t *testing.T) {
+	h, a := newTestServer(t)
+	if err := a.quoteRepo.Create(t.Context(), &domain.Quote{Quote: "old"}); err != nil {
+		t.Fatal(err)
+	}
+	body := get(h, "/").Body.String()
+	if strings.Contains(body, "<time") || !regexp.MustCompile(`<a href="/quote/1"[^>]*>#1</a>`).MatchString(body) {
+		t.Error("a quote without a date should link as #1 and have no <time>")
+	}
+}
+
+// Screen reader users can list links and buttons without the text around them.
+func TestCardControlsNameTheirQuote(t *testing.T) {
+	h, a := newTestServer(t)
+	addQuotes(t, a, 2)
+	body := get(h, "/").Body.String()
+	seen := map[string]bool{}
+	for _, m := range regexp.MustCompile(`(?s)<(?:button type="button"|a href="/quote/)[^>]*>(.*?)</(?:button|a)>`).FindAllStringSubmatch(body, -1) {
+		name := strings.TrimSpace(regexp.MustCompile(`<[^>]*>`).ReplaceAllString(m[1], ""))
+		if seen[name] {
+			t.Errorf("two controls are named %q", name)
+		}
+		seen[name] = true
+	}
+	if len(seen) != 4 {
+		t.Errorf("names = %v; want 4", seen)
+	}
+}
+
+// Without these, voting reloads the page, or htmx adds a <style> that the CSP blocks.
+func TestHtmxWiring(t *testing.T) {
+	h, a := newTestServer(t)
+	addQuotes(t, a, 1)
+	body := get(h, "/").Body.String()
+	for _, want := range []string{
+		`hx-post="/vote" hx-target="#score-1" hx-swap="innerHTML"`,
+		`<output id="score-1">`,
+		`<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false}'>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page has no %s", want)
+		}
 	}
 }

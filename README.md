@@ -1,6 +1,6 @@
 # Quotes
 
-A simple, self-hosted quotes website built with Go, HTMX, and Tailwind.
+A simple, self-hosted quotes website built with Go, HTMX, and plain CSS.
 
 ## About
 
@@ -21,7 +21,8 @@ Of course, I'm not sharing the entire database content here, but I thought it wo
 - Browse **latest**, **top**, and **random** quotes
 - Add new quotes via a simple form
 - Upvote or downvote existing quotes
-- Responsive UI with Tailwind and dynamic interactions powered by HTMX
+- Responsive UI in plain CSS, with light and dark themes that follow the system setting
+- Voting without a page reload, powered by HTMX; everything also works without JavaScript
 
 ## Usage
 

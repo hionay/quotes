@@ -8,8 +8,8 @@ import (
 	"html"
 	"html/template"
 	"log/slog"
+	"mime"
 	"net/http"
-	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -32,6 +32,11 @@ type API struct {
 	tmpl      *template.Template
 }
 
+const contentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; " +
+	"connect-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+
+const noQuotesMessage = "No quotes yet. Add the first one."
+
 func NewAPI(cfg *config.Config, logger *slog.Logger, db repository.Connection) *API {
 	tmpl := template.Must(template.New("").ParseGlob("templates/*.html"))
 	api := &API{
@@ -40,9 +45,19 @@ func NewAPI(cfg *config.Config, logger *slog.Logger, db repository.Connection) *
 		tmpl:      tmpl,
 	}
 
+	// Go doesn't know this type, and the container image may have no MIME database.
+	// The error is only for malformed arguments.
+	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json")
+
 	mux := http.NewServeMux()
-	mux.Handle("GET /{$}", api.listHandler(api.quoteRepo.GetLatest))
-	mux.Handle("GET /top", api.listHandler(api.quoteRepo.GetTop))
+	mux.Handle("GET /{$}", api.listHandler(
+		page{Title: "Quotes", Heading: "Latest quotes", Active: "latest", Endpoint: "/"},
+		api.quoteRepo.GetLatest,
+	))
+	mux.Handle("GET /top", api.listHandler(
+		page{Title: "Top quotes · Quotes", Heading: "Top quotes", Active: "top", Endpoint: "/top"},
+		api.quoteRepo.GetTop,
+	))
 	mux.HandleFunc("GET /random", api.randomHandler)
 	mux.HandleFunc("GET /quote/{id}", api.viewHandler)
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.Dir("static"))))
@@ -69,6 +84,7 @@ func commonMiddleware(next http.Handler) http.Handler {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
+		h.Set("Content-Security-Policy", contentSecurityPolicy)
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("Cache-Control", "no-cache")
 		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
@@ -91,45 +107,46 @@ func (a *API) Shutdown() error {
 	return a.srv.Shutdown(ctx)
 }
 
+// listHandler serves the pages of a quote list. base holds the parts that are the
+// same on every page.
 func (a *API) listHandler(
+	base page,
 	fetch func(ctx context.Context, offset, limit int) ([]*domain.Quote, error),
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		page := parsePage(r)
+		n := parsePage(r)
 		// The extra row only tells whether there is a next page.
-		q, err := fetch(r.Context(), (page-1)*defaultLimit, defaultLimit+1)
+		q, err := fetch(r.Context(), (n-1)*defaultLimit, defaultLimit+1)
 		if err != nil {
 			a.error(w, http.StatusInternalServerError, "fetching quotes", err)
 			return
 		}
-		hasNext := len(q) > defaultLimit
-		if hasNext {
+		p := base
+		p.HasPrev, p.PrevPage = n > 1, n-1
+		p.HasNext, p.NextPage = len(q) > defaultLimit, n+1
+		if p.HasNext {
 			q = q[:defaultLimit]
 		}
-		vms := toViewModels(q)
-		a.render(w, http.StatusOK, "index.html", map[string]any{
-			"Quotes":   vms,
-			"HasPrev":  page > 1,
-			"HasNext":  hasNext,
-			"PrevPage": page - 1,
-			"NextPage": page + 1,
-			"Endpoint": path.Clean(r.URL.Path),
-		})
+		p.Quotes = toViewModels(q)
+		p.Message = noQuotesMessage
+		if n > 1 {
+			p.Message = "No more quotes."
+		}
+		a.render(w, http.StatusOK, "index.html", p)
 	}
 }
 
 func (a *API) randomHandler(w http.ResponseWriter, r *http.Request) {
+	p := page{Title: "Random quote · Quotes", Heading: "Random quote", Active: "random", Message: noQuotesMessage}
 	quote, err := a.quoteRepo.GetRandom(r.Context())
-	if errors.Is(err, sql.ErrNoRows) {
-		a.render(w, http.StatusOK, "index.html", map[string]any{})
-		return
-	}
-	if err != nil {
+	switch {
+	case err == nil:
+		p.Quotes = toViewModels([]*domain.Quote{quote})
+	case !errors.Is(err, sql.ErrNoRows):
 		a.error(w, http.StatusInternalServerError, "fetching random quote", err)
 		return
 	}
-	vms := toViewModels([]*domain.Quote{quote})
-	a.render(w, http.StatusOK, "index.html", map[string]any{"Quotes": vms})
+	a.render(w, http.StatusOK, "index.html", p)
 }
 
 func (a *API) voteHandler(w http.ResponseWriter, r *http.Request) {
@@ -160,8 +177,11 @@ func (a *API) voteHandler(w http.ResponseWriter, r *http.Request) {
 		a.error(w, http.StatusInternalServerError, "fetching updated quote", err)
 		return
 	}
-	vm := toViewModels([]*domain.Quote{quote})[0]
-	a.render(w, http.StatusOK, "quote-card.html", vm)
+	if r.Header.Get("HX-Request") != "true" {
+		http.Redirect(w, r, "/quote/"+strconv.Itoa(id), http.StatusSeeOther)
+		return
+	}
+	a.render(w, http.StatusOK, "score.html", toViewModels([]*domain.Quote{quote})[0])
 }
 
 func (a *API) viewHandler(w http.ResponseWriter, r *http.Request) {
@@ -173,15 +193,23 @@ func (a *API) viewHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	quote, err := a.quoteRepo.GetByID(r.Context(), id)
 	if errors.Is(err, sql.ErrNoRows) {
-		a.error(w, http.StatusNotFound, "quote not found", err)
+		a.render(w, http.StatusNotFound, "index.html", page{
+			Title:   "Not found · Quotes",
+			Heading: "Quote not found",
+			Message: "There is no quote with this number.",
+		})
 		return
 	}
 	if err != nil {
 		a.error(w, http.StatusInternalServerError, "fetching quote", err)
 		return
 	}
-	vms := toViewModels([]*domain.Quote{quote})
-	a.render(w, http.StatusOK, "index.html", map[string]any{"Quotes": vms})
+	name := "Quote #" + strconv.Itoa(id)
+	a.render(w, http.StatusOK, "index.html", page{
+		Title:   name + " · Quotes",
+		Heading: name,
+		Quotes:  toViewModels([]*domain.Quote{quote}),
+	})
 }
 
 func (a *API) addQuote(w http.ResponseWriter, r *http.Request) {
@@ -194,8 +222,12 @@ func (a *API) addQuote(w http.ResponseWriter, r *http.Request) {
 		Date:    time.Now(),
 		IP:      r.RemoteAddr,
 	}
-	if msg := validateQuote(quote); msg != "" {
-		a.error(w, http.StatusUnprocessableEntity, msg, nil)
+	if form := validateQuote(quote); form.QuoteError != "" || form.CommentError != "" {
+		a.render(w, http.StatusUnprocessableEntity, "index.html", page{
+			Title:    "Error: Add a quote · Quotes",
+			Form:     form,
+			FormOnly: true,
+		})
 		return
 	}
 	if err := a.quoteRepo.Create(r.Context(), quote); err != nil {
@@ -262,17 +294,18 @@ func parseVote(r *http.Request) (id int, vote string, _ error) {
 	return id, vote, err
 }
 
-// validateQuote returns a message for the user, or "" if the quote is valid.
-func validateQuote(q *domain.Quote) string {
-	switch {
-	case q.Quote == "":
-		return "Enter a quote."
-	case utf8.RuneCountInString(q.Quote) > maxQuoteLen:
-		return "Keep the quote under 10,000 characters."
-	case utf8.RuneCountInString(q.Comment) > maxCommentLen:
-		return "Keep the comment under 500 characters."
+// validateQuote returns the submitted text with a message for each invalid field.
+func validateQuote(q *domain.Quote) quoteForm {
+	form := quoteForm{Quote: q.Quote, Comment: q.Comment}
+	if q.Quote == "" {
+		form.QuoteError = "Enter a quote."
+	} else if utf8.RuneCountInString(q.Quote) > maxQuoteLen {
+		form.QuoteError = "Keep the quote under 10,000 characters."
 	}
-	return ""
+	if utf8.RuneCountInString(q.Comment) > maxCommentLen {
+		form.CommentError = "Keep the comment under 500 characters."
+	}
+	return form
 }
 
 func toViewModels(quotes []*domain.Quote) []Quote {
