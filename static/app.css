@@ -118,14 +118,23 @@ blockquote {
 }
 
 blockquote, .comment { white-space: pre-line; overflow-wrap: anywhere; }
-.comment { margin-block-start: 0.75rem; color: var(--muted); }
+
+.comment {
+  margin-block-start: 1.25rem;
+  padding: 0.625rem 0.875rem;
+  border-inline-start: 4px solid var(--accent);
+  border-radius: 0.25rem;
+  background: var(--bg);
+}
 
 .card footer {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem 1rem;
-  margin-block-start: 1rem;
+  margin-block-start: 1.25rem;
+  padding-block-start: 1rem;
+  border-block-start: 1px solid var(--border);
 }
 
 .vote { display: flex; align-items: center; gap: 0.5rem; }
@@ -136,7 +145,7 @@ blockquote, .comment { white-space: pre-line; overflow-wrap: anywhere; }
   align-items: center;
   min-block-size: var(--control);
   margin-inline-start: auto;
-  color: var(--muted);
+  font-weight: 600;
 }
 
 /* Controls */
@@ -154,7 +163,7 @@ button {
   cursor: pointer;
 }
 
-.copy { border-color: transparent; text-decoration: underline; }
+.copy { color: var(--accent); font-weight: 600; }
 
 .primary {
   justify-self: start;
